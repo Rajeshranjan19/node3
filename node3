@@ -1,0 +1,83 @@
+const express = require('express');
+const app = express();
+const PORT = 3000;
+
+app.use(express.json());
+
+// Initialize seats
+const totalSeats = 10; // Total number of seats
+const seats = {}; // seatNumber: { status: 'available'|'locked'|'booked', user, lockTimer }
+
+for (let i = 1; i <= totalSeats; i++) {
+  seats[i] = { status: 'available', user: null, lockTimer: null };
+}
+
+// GET all available seats
+app.get('/seats', (req, res) => {
+  const availableSeats = [];
+  for (const [num, seat] of Object.entries(seats)) {
+    if (seat.status === 'available') availableSeats.push(parseInt(num));
+  }
+  res.json({ availableSeats });
+});
+
+// POST lock a seat
+app.post('/lock', (req, res) => {
+  const { seatNumber, user } = req.body;
+  if (!seatNumber || !user) return res.status(400).json({ error: 'seatNumber and user required' });
+
+  const seat = seats[seatNumber];
+  if (!seat) return res.status(404).json({ error: 'Seat does not exist' });
+  if (seat.status === 'booked') return res.status(400).json({ error: 'Seat already booked' });
+  if (seat.status === 'locked') return res.status(400).json({ error: 'Seat already locked' });
+
+  // Lock the seat
+  seat.status = 'locked';
+  seat.user = user;
+
+  // Auto-release lock after 1 minute
+  seat.lockTimer = setTimeout(() => {
+    if (seat.status === 'locked') {
+      seat.status = 'available';
+      seat.user = null;
+      seat.lockTimer = null;
+      console.log(`Seat ${seatNumber} lock expired`);
+    }
+  }, 60 * 1000);
+
+  res.json({ message: `Seat ${seatNumber} locked for ${user}` });
+});
+
+// POST confirm a seat
+app.post('/confirm', (req, res) => {
+  const { seatNumber, user } = req.body;
+  if (!seatNumber || !user) return res.status(400).json({ error: 'seatNumber and user required' });
+
+  const seat = seats[seatNumber];
+  if (!seat) return res.status(404).json({ error: 'Seat does not exist' });
+  if (seat.status === 'booked') return res.status(400).json({ error: 'Seat already booked' });
+  if (seat.status !== 'locked' || seat.user !== user) {
+    return res.status(400).json({ error: 'Seat is not locked by you or already confirmed' });
+  }
+
+  // Confirm booking
+  seat.status = 'booked';
+  clearTimeout(seat.lockTimer);
+  seat.lockTimer = null;
+
+  res.json({ message: `Seat ${seatNumber} successfully booked for ${user}` });
+});
+
+// GET status of all seats
+app.get('/status', (req, res) => {
+  const status = {};
+  for (const [num, seat] of Object.entries(seats)) {
+    status[num] = { status: seat.status, user: seat.user };
+  }
+  res.json(status);
+});
+
+// Start server
+app.listen(PORT, () => {
+  console.log(`Ticket booking server running at http://localhost:${PORT}`);
+});
